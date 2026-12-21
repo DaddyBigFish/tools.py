@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import asyncio, argparse, time, shutil, sys, ipaddress, socket
+import asyncio, argparse, time, shutil, sys, os, ipaddress, socket
 
 if sys.platform == 'win32':
     import ctypes; ctypes.cdll.msvcrt._setmaxstdio(8192)
@@ -71,6 +71,21 @@ async def probe(host, port, timeout, hops=None):
         if w is not None: w.close()
 
 def parse_ports(spec):
+    source = spec
+    # spec may be a file of ports/ranges: one per line (commas also fine),
+    # blank lines and # comments ignored.
+    if os.path.isfile(spec):
+        try:
+            with open(spec) as f:
+                spec = ','.join(
+                    line.split('#', 1)[0].strip()
+                    for line in f
+                    if line.split('#', 1)[0].strip()
+                )
+        except OSError as e:
+            sys.exit(f'cannot read ports file {source!r}: {e}')
+        if not spec:
+            sys.exit(f'ports file {source!r} contains no ports')
     ports = set()
     try:
         for part in spec.split(','):
@@ -84,7 +99,7 @@ def parse_ports(spec):
             else:
                 ports.add(int(part))
     except ValueError:
-        sys.exit(f'invalid port spec: {spec!r} (use 22,443 or 1-1000 or 22,80,8000-8100)')
+        sys.exit(f'invalid port spec: {source!r} (use 22,443 or 1-1000 or 22,80,8000-8100, or a file of ports/ranges)')
     if not ports or min(ports) < 0 or max(ports) > 65535:
         sys.exit('ports must be within 0-65535')
     return sorted(ports)
@@ -192,7 +207,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("target")
     p.add_argument("range", nargs="?", default="0-65535", metavar="ports",
-                   help="port list/ranges: 22,443 or 1-1000 or 22,80,8000-8100")
+                   help="port list/ranges: 22,443 or 1-1000 or 22,80,8000-8100, "
+                        "or a file containing ports/ranges (one per line, # comments)")
     p.add_argument("--timeout", type=float, default=15.0)
     p.add_argument("--concurrency", type=int, default=65535)
     p.add_argument("--proxy", action="append", metavar="socks4|socks5|socks5h://host:port",
